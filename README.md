@@ -9,6 +9,7 @@ Web studio for [MOSS-Image](https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT)
     - *Into my photo* paints each item into the photo at its exact box position, using the same mask technique, and needs no Edit node. Gives the most exact placement, which suits text and signs.
     - *New image* composes a fresh image that follows the boxes.
 - **Output size**: *Match photo* (default), *Style default*, or a fixed 1:1 / 4:5 / 3:4 / 2:3 / 9:16 / 4:3 / 3:2 / 16:9, at 0.5–2 MP. Sides are multiples of 16, between 512 and 2048. You can also use a fixed or random seed.
+- **Job queue**: Generate never blocks. Each click adds jobs, with the settings and photo captured at click time, so you can keep editing and queue more. Every card can be removed from the queue (✕), stopped while running (■), or retried (↻). There is also **Cancel all**. On ComfyUI, cancelling deletes a pending prompt or interrupts only that prompt (`/interrupt` with `prompt_id`); other jobs keep running.
 - **Viewer**: click any result for a full-size view (click toggles 100%, ← → to step, C compares with the source photo), with download, **Restore settings**, *Use as source*, and every parameter used.
 - **Gallery**: every image is kept in this browser (IndexedDB) with search, filters, multi-select delete and the viewer.
 - **Provenance + drag-to-restore**: every PNG carries:
