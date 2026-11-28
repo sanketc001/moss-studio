@@ -70,7 +70,7 @@ export function presetRequest(
   const headline = o.headline.trim() || defaultHeadline(o.subject);
   const seed = o.seed;
   if (o.provider.caps.reference && o.photo) {
-    return { prompt: editInstruction(p, o.subject, headline), width, height, seed, reference: o.photo.blob, negative: '' };
+    return { prompt: editInstruction(p, o.subject, headline, o.description), width, height, seed, reference: o.photo.blob, negative: '' };
   }
   const desc = o.description.trim() || `the ${o.subject}`;
   const caption = fill(p.caption, { subject: desc });

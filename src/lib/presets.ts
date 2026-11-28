@@ -16,7 +16,7 @@ export interface Preset {
 }
 
 const KEEP: Record<Subject, string> = {
-  product: "Keep the product's exact shape, label, logo, colors and details unchanged.",
+  product: 'Keep {noun} identical to the photo: same shape, proportions, colors, materials, label, logo, screen and details. Do not turn it into a different object.',
   place: "Keep the place's recognizable architecture, landmarks and layout unchanged.",
   person: "Keep the person's face, identity, skin tone, hairstyle and features exactly unchanged.",
 };
@@ -124,12 +124,21 @@ export function fill(t: string, vars: Record<string, string>) {
   return t.replace(/\{(\w+)\}/g, (_, k: string) => vars[k] ?? '');
 }
 
-export function editInstruction(p: Preset, subject: Subject, headline: string) {
-  let t = (subject === 'person' ? 'Same person, same face. ' : '') + fill(p.instruction, { subject: SUBJECT_NOUN[subject], headline: headline || defaultHeadline(subject) });
-  // without this MOSS tends to add filler gibberish lines under the headline
+/** "A black Jio phone." → "the black Jio phone" */
+export function nounFor(subject: Subject, description = '') {
+  const d = description.trim().replace(/[.\s]+$/, '').replace(/^(a|an|the|my|our)\s+/i, '');
+  return d ? `the ${d}` : SUBJECT_NOUN[subject];
+}
+
+export function editInstruction(p: Preset, subject: Subject, headline: string, description = '') {
+  const noun = nounFor(subject, description);
+  // naming the subject matters: with just "the product" MOSS re-imagines it (a phone became a soap bottle)
+  let t = (subject === 'person' ? 'Same person, same face. ' : `Use the exact ${noun.replace(/^the /, '')} from the photo. `) + fill(p.instruction, { subject: noun, headline: headline || defaultHeadline(subject) });
   // without these MOSS tends to invent filler gibberish text
-  t += p.post ? ' The headline is the only text in the image: no other words, captions, taglines or logos.' : ' Do not add any text, letters or logos.';
-  t += ' ' + KEEP[subject];
+  t += p.post
+    ? ' The headline is the only new text in the image: no other words, captions, taglines or logos.'
+    : ` Do not add any new text or logos beyond what is already on ${noun}.`;
+  t += ' ' + KEEP[subject].split("{noun}").join(noun);
   return t;
 }
 

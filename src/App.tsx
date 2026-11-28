@@ -390,10 +390,13 @@ export function App() {
                   <button key={s.id} className={subject === s.id ? 'on' : ''} onClick={() => changeSubject(s.id)}>{s.label}</button>
                 ))}
               </div>
-              {!provider.caps.reference && (
+              {(mode === 'presets' || !provider.caps.reference) && (
                 <label className="row">
-                  <span>Describe the {subject} <em>(backend can't see photos)</em></span>
-                  <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder={subject === 'product' ? 'a white ceramic mug with a leaf logo' : subject === 'place' ? 'a cobblestone street in Lisbon' : 'a man in his 20s with curly dark hair'} />
+                  <span>
+                    What is the {subject}?{' '}
+                    <em>{provider.caps.reference ? (subject === 'person' ? '(optional)' : '(recommended: keeps styles from turning it into something else)') : '(required: backend can’t see photos)'}</em>
+                  </span>
+                  <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder={subject === 'product' ? 'e.g. black Jio keypad phone, white ceramic mug' : subject === 'place' ? 'a cobblestone street in Lisbon' : 'a man in his 20s with curly dark hair'} />
                 </label>
               )}
             </section>

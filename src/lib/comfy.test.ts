@@ -75,7 +75,13 @@ describe('presetRequest', () => {
     const r = presetRequest(poster, { provider: mk(true), photo, subject: 'product', description: '', headline: 'SUMMER', megapixels: 1, aspect: 'match', seed: 1 });
     expect(r.reference).toBe(photo.blob);
     expect(r.prompt).toContain('"SUMMER"');
-    expect(r.prompt).toContain("product's exact shape");
+    expect(r.prompt).toContain('Keep the product identical to the photo');
+  });
+
+  it('names the product when described', () => {
+    const r = presetRequest(PRESETS.find((p) => p.id === 'p-lifestyle')!, { provider: mk(true), photo, subject: 'product', description: 'A black Jio keypad phone.', headline: '', megapixels: 1, aspect: 'match', seed: 1 });
+    expect(r.prompt.startsWith('Use the exact black Jio keypad phone from the photo. Place the black Jio keypad phone in a warm')).toBe(true);
+    expect(r.prompt).toContain('Keep the black Jio keypad phone identical');
   });
 
   it('falls back to a layout JSON for post presets without edit', () => {
