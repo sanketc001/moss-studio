@@ -73,6 +73,7 @@ export function padRect(r: Rect, pad: number, W: number, H: number): Rect {
 export function featherComposite(dest: HTMLCanvasElement, patch: CanvasImageSource, outer: Rect, inner: Rect, feather: number) {
   const { c: layer, ctx: lctx } = makeCanvas(outer.w, outer.h);
   lctx.drawImage(patch, 0, 0, layer.width, layer.height);
+  matchTone(lctx, dest.getContext('2d')!, outer, inner);
   const f = Math.max(1, feather);
   const { c: mask, ctx: mctx } = makeCanvas(outer.w, outer.h);
   mctx.filter = `blur(${f / 2}px)`;
@@ -81,6 +82,37 @@ export function featherComposite(dest: HTMLCanvasElement, patch: CanvasImageSour
   lctx.globalCompositeOperation = 'destination-in';
   lctx.drawImage(mask, 0, 0);
   dest.getContext('2d')!.drawImage(layer, outer.x, outer.y);
+}
+
+/**
+ * Edit models often re-render the background in a slightly different tone. Shift the
+ * patch's per-channel mean so the context ring (outer minus inner) matches the photo.
+ */
+function matchTone(patch: CanvasRenderingContext2D, dest: CanvasRenderingContext2D, outer: Rect, inner: Rect) {
+  const w = patch.canvas.width;
+  const h = patch.canvas.height;
+  const gen = patch.getImageData(0, 0, w, h);
+  const orig = dest.getImageData(outer.x, outer.y, w, h).data;
+  const ix0 = inner.x - outer.x, iy0 = inner.y - outer.y, ix1 = ix0 + inner.w, iy1 = iy0 + inner.h;
+  const sum = [0, 0, 0];
+  let n = 0;
+  for (let y = 0; y < h; y += 2) {
+    for (let x = 0; x < w; x += 2) {
+      if (x >= ix0 && x < ix1 && y >= iy0 && y < iy1) continue;
+      const i = (y * w + x) * 4;
+      for (let c = 0; c < 3; c++) sum[c] += orig[i + c] - gen.data[i + c];
+      n++;
+    }
+  }
+  if (n < 64) return; // box fills the crop: nothing to match against
+  const d = sum.map((s) => s / n);
+  const px = gen.data;
+  for (let i = 0; i < px.length; i += 4) {
+    px[i] += d[0];
+    px[i + 1] += d[1];
+    px[i + 2] += d[2];
+  }
+  patch.putImageData(gen, 0, 0);
 }
 
 export function download(blob: Blob, name: string) {
