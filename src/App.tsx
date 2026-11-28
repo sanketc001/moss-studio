@@ -8,7 +8,7 @@ import { defaultHeadline, presetsFor } from './lib/presets';
 import { loadSample, normalizePhoto } from './lib/image';
 import { planEdit, planPresets, type Job, type MetaBase, type Photo } from './lib/pipelines';
 import { useJobQueue } from './lib/queue';
-import { readImageInfo, sha256Hex, type EditStrategy, type GenMeta } from './lib/meta';
+import { importImage, readImageInfo, sha256Hex, type EditStrategy, type GenMeta } from './lib/meta';
 import { findByWatermark, getGalleryBlob, getSource, saveSource, saveToGallery, useGallery } from './lib/gallery';
 import { ASPECTS, RESOLUTIONS, outputSize } from './lib/size';
 import { Uploader } from './components/Uploader';
@@ -151,6 +151,27 @@ export function App() {
     [loadPhoto, restore],
   );
 
+  /** Add files to the gallery as-is (settings kept when the image has them). */
+  const importFiles = useCallback(
+    async (files: File[]) => {
+      let ok = 0;
+      for (const f of files.filter((x) => x.type.startsWith('image/'))) {
+        try {
+          const { blob, meta, title } = await importImage(f, f.name, { subject });
+          const id = `i${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+          gallery.add(await saveToGallery({ id, title, detail: `${meta.request.width}×${meta.request.height} · imported`, blob, meta }));
+          ok++;
+        } catch (e) {
+          fail(new Error(`${f.name}: ${(e as Error).message}`));
+        }
+      }
+      if (ok) setToast({ kind: 'info', msg: `Imported ${ok} image${ok === 1 ? '' : 's'} into the gallery.` });
+    },
+    [subject, gallery.add, fail],
+  );
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith('image/'));
@@ -166,8 +187,10 @@ export function App() {
       e.preventDefault();
       depth = 0;
       setDragging(false);
-      const f = [...(e.dataTransfer?.files ?? [])].find((x) => x.type.startsWith('image/'));
-      if (f) ingest(f);
+      const all = [...(e.dataTransfer?.files ?? [])].filter((x) => x.type.startsWith('image/'));
+      // on the Gallery tab drops are imports; elsewhere: restore settings or load as photo
+      if (modeRef.current === 'gallery') importFiles(all);
+      else if (all[0]) ingest(all[0]);
     };
     window.addEventListener('paste', onPaste);
     window.addEventListener('dragenter', enter);
@@ -181,7 +204,7 @@ export function App() {
       window.removeEventListener('dragover', over);
       window.removeEventListener('drop', drop);
     };
-  }, [ingest]);
+  }, [ingest, importFiles]);
 
   // keep the Edit-node capability in sync with the ComfyUI server
   const comfyUrl = settings.provider === 'comfy' ? settings.comfy.url : null;
@@ -378,7 +401,7 @@ export function App() {
 
       {mode === 'gallery' ? (
         <main className="gallery-page">
-          <Gallery gallery={gallery} onOpen={openGallery} />
+          <Gallery gallery={gallery} onOpen={openGallery} onImport={importFiles} />
         </main>
       ) : (
         <main className="body">
@@ -551,7 +574,7 @@ export function App() {
         <div className="drop-overlay" aria-hidden>
           <div>
             <strong>Drop to load</strong>
-            <span>A photo becomes the source · a MOSS Studio image restores all its settings</span>
+            <span>{mode === 'gallery' ? 'Images are added to the gallery (settings inside are kept)' : 'A photo becomes the source · a MOSS Studio image restores all its settings'}</span>
           </div>
         </div>
       )}

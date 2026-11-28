@@ -116,3 +116,47 @@ export async function readImageInfo(blob: Blob): Promise<ImageInfo> {
   }
   return info;
 }
+
+/** Best-effort settings from a ComfyUI PNG's `prompt` graph (for images made outside the app). */
+function metaFromComfyGraph(graphJson: string): Partial<GenMeta['request']> | null {
+  try {
+    const g = JSON.parse(graphJson) as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+    const nodes = Object.values(g);
+    const ks = nodes.find((n) => n.class_type.startsWith('KSampler'));
+    const pos = ks && Array.isArray(ks.inputs.positive) ? g[String((ks.inputs.positive as unknown[])[0])] : undefined;
+    // follow ApplyMossImageEdit back to the text encoder
+    const enc = pos?.class_type === 'CLIPTextEncode' ? pos : nodes.find((n) => n.class_type === 'CLIPTextEncode');
+    return {
+      prompt: String(enc?.inputs.text ?? ''),
+      seed: Number(ks?.inputs.seed ?? ks?.inputs.noise_seed ?? 0),
+      reference: nodes.some((n) => n.class_type === 'ApplyMossImageEdit'),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Prepare any image for the gallery: keep its MOSS Studio settings if present, otherwise
+ * derive what we can (ComfyUI graph, or nothing), then (re)stamp watermark + metadata.
+ */
+export async function importImage(file: Blob, name: string, fallback: Pick<GenMeta, 'subject'>): Promise<{ blob: Blob; meta: GenMeta; title: string }> {
+  const info = await readImageInfo(file);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const img = await blobToImage(file);
+  const { naturalWidth: width, naturalHeight: height } = img;
+  let meta = info.meta;
+  if (!meta) {
+    const comfy = isPng(bytes) ? readTextChunks(bytes).prompt : undefined;
+    const fromComfy = comfy ? metaFromComfyGraph(comfy) : null;
+    meta = {
+      v: 1, app: 'MOSS Studio', wm: info.wm ?? newWatermarkId(), createdAt: new Date().toISOString(),
+      mode: 'preset', subject: fallback.subject,
+      request: { prompt: fromComfy?.prompt || `Imported: ${name}`, width, height, seed: fromComfy?.seed ?? 0, reference: fromComfy?.reference ?? false },
+      output: { aspect: 'match', megapixels: Math.round((width * height) / 1e5) / 10 },
+      backend: { provider: fromComfy ? 'comfy' : 'demo' },
+    };
+  }
+  const title = meta.preset?.name ?? (meta.mode === 'edit' ? 'Edit' : name.replace(/\.[^.]+$/, ''));
+  return { blob: await stampImage(file, meta), meta, title };
+}

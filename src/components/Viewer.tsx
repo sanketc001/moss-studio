@@ -122,7 +122,7 @@ export function Viewer({ items, index, onIndex, onClose, onUseAsSource, onRestor
         {m ? (
           <dl className="meta">
             <dt>Mode</dt>
-            <dd>{m.mode === 'preset' ? `Style · ${m.preset?.name ?? ''}` : `Edit · ${m.edit?.strategy === 'layout' ? (m.edit.lockOutside === false ? 'layout · new image' : 'layout · into photo') : 'guided edit'}`} · {m.subject}</dd>
+            <dd>{m.mode === 'preset' ? `Style · ${m.preset?.name ?? 'imported'}` : `Edit · ${m.edit?.strategy === 'layout' ? (m.edit.lockOutside === false ? 'layout · new image' : 'layout · into photo') : 'guided edit'}`} · {m.subject}</dd>
             <dt>Output</dt>
             <dd>{m.request.width}×{m.request.height} · {m.output.aspect} · {m.output.megapixels} MP</dd>
             <dt>Seed</dt>

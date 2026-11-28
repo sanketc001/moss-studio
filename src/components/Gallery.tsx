@@ -1,14 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { GalleryState } from '../lib/gallery';
 
 interface Props {
   gallery: GalleryState;
   onOpen: (ids: string[], index: number) => void;
+  onImport: (files: File[]) => void;
 }
 
 type Filter = 'all' | 'preset' | 'edit';
 
-export function Gallery({ gallery, onOpen }: Props) {
+export function Gallery({ gallery, onOpen, onImport }: Props) {
+  const fileRef = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [subject, setSubject] = useState<'all' | 'product' | 'place' | 'person'>('all');
@@ -63,13 +65,17 @@ export function Gallery({ gallery, onOpen }: Props) {
             <button className="ghost sm" onClick={() => { setSelecting(false); setSel(new Set()); }}>Done</button>
           </>
         ) : (
-          <button className="ghost sm" disabled={!gallery.items.length} onClick={() => setSelecting(true)}>Select</button>
+          <>
+            <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { onImport([...(e.target.files ?? [])]); e.target.value = ''; }} />
+            <button className="ghost sm" onClick={() => fileRef.current?.click()} title="Add images (or drop them on this page)">Import</button>
+            <button className="ghost sm" disabled={!gallery.items.length} onClick={() => setSelecting(true)}>Select</button>
+          </>
         )}
       </header>
       {gallery.error && <p className="warn">{gallery.error}</p>}
       {gallery.ready && !gallery.items.length && (
         <div className="results empty">
-          <p>Everything you generate is saved here, in this browser. Drop any saved image back onto the app to restore its settings.</p>
+          <p>Everything you generate is saved here, in this browser. Drop images on this page (or use Import) to add them; drop one on Styles / Edit Mode to restore its settings.</p>
         </div>
       )}
       <div className="tiles">
