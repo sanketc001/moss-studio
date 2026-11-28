@@ -15,7 +15,7 @@ Web studio for [MOSS-Image](https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT)
   - an **invisible watermark**: a 64-bit payload with an id and CRC, embedded by QIM in mid-frequency DCT coefficients of each 8×8 block, about 46 dB PSNR. It survives PNG round-trips, noise and JPEG re-saves at the same size;
   - **settings JSON**: an iTXt `moss-studio` chunk;
   - an **XMP** packet with IPTC `DigitalSourceType` = `trainedAlgorithmicMedia` (or `compositeWithTrainedAlgorithmicMedia` for photo edits), the label platforms use for AI imagery;
-  - ComfyUI's own `prompt`/`workflow` chunks.
+  - ComfyUI's own `prompt` graph chunk.
 
   **Drop any image made here back onto the app** and every setting is restored: mode, subject, style, boxes, prompts, aspect, resolution, seed and backend parameters. The source photo comes back too if it is in the gallery. If the metadata was stripped (screenshot, JPEG re-save), the watermark is read from the pixels and the settings are looked up in the gallery.
   - C2PA is not used. A C2PA manifest has to be signed with an X.509 certificate and key, which a static, client-only site cannot hold safely. A self-signed manifest would show as untrusted.
