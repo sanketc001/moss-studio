@@ -58,7 +58,11 @@ export interface ResultItem {
   group: string;
   title: string;
   detail: string;
-  status: 'pending' | 'done' | 'error';
+  /** queued → pending (running) → done | error | cancelled */
+  status: 'queued' | 'pending' | 'done' | 'error' | 'cancelled';
+  /** 1-based place in the queue while queued. */
+  position?: number;
+  startedAt?: number;
   url?: string;
   blob?: Blob;
   error?: string;

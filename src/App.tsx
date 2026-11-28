@@ -6,7 +6,8 @@ import { falProvider } from './lib/fal';
 import { demoProvider } from './lib/demo';
 import { defaultHeadline, presetsFor } from './lib/presets';
 import { loadSample, normalizePhoto } from './lib/image';
-import { runEdit, runPresets, type MetaBase, type Photo } from './lib/pipelines';
+import { planEdit, planPresets, type Job, type MetaBase, type Photo } from './lib/pipelines';
+import { useJobQueue } from './lib/queue';
 import { readImageInfo, sha256Hex, type EditStrategy, type GenMeta } from './lib/meta';
 import { findByWatermark, getGalleryBlob, getSource, saveSource, saveToGallery, useGallery } from './lib/gallery';
 import { ASPECTS, RESOLUTIONS, outputSize } from './lib/size';
@@ -56,12 +57,10 @@ export function App() {
   const [lockOutside, setLockOutside] = useState(true);
   const [seed, setSeed] = useState<number | null>(null);
   const [results, setResults] = useState<ResultItem[]>([]);
-  const [busy, setBusy] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [viewer, setViewer] = useState<{ items: ViewItem[]; index: number } | null>(null);
   const [dragging, setDragging] = useState(false);
-  const abortRef = useRef<AbortController | null>(null);
   const savedSources = useRef(new Set<string>());
 
   const presets = presetsFor(subject);
@@ -224,6 +223,7 @@ export function App() {
     },
     [gallery.add, fail],
   );
+  const queue = useJobQueue(emit);
 
   const metaBase = (): MetaBase => ({
     subject,
@@ -240,21 +240,16 @@ export function App() {
     },
   });
 
-  const go = async (fn: (signal: AbortSignal) => Promise<void>) => {
-    const ac = new AbortController();
-    abortRef.current = ac;
-    setBusy(true);
+  /** Add jobs to the queue; settings and photo are captured now, so you can keep editing. */
+  const submit = async (plan: () => Job[] | Promise<Job[]>) => {
     if (photo && !savedSources.current.has(photo.id)) {
       savedSources.current.add(photo.id);
       saveSource(photo.id, photo.blob).catch(() => savedSources.current.delete(photo.id));
     }
     try {
-      await fn(ac.signal);
+      queue.enqueue(await plan());
     } catch (e) {
-      if ((e as Error).name !== 'AbortError') fail(e);
-    } finally {
-      setBusy(false);
-      abortRef.current = null;
+      fail(e);
     }
   };
 
@@ -263,13 +258,12 @@ export function App() {
   });
 
   const generatePresets = () =>
-    photo &&
-    go((signal) =>
-      runPresets({ ...common(), subject, description, headline, variations, presets: presets.filter((p) => picked.includes(p.id)) }, emit, signal),
-    );
+    photo && submit(() => planPresets({ ...common(), subject, description, headline, variations, presets: presets.filter((p) => picked.includes(p.id)) }));
 
   const generateEdit = () =>
-    photo && go((signal) => runEdit({ ...common(), strategy, boxes, caption, count: editCount, lockOutside: strategy === 'edit' || lockOutside }, emit, signal));
+    photo && submit(() => planEdit({ ...common(), strategy, boxes, caption, count: editCount, lockOutside: strategy === 'edit' || lockOutside }));
+
+  const busyNote = queue.counts.running + queue.counts.queued > 0 ? ' · add to queue' : '';
 
   const updateBox = (id: string, p: Partial<Box>) => setBoxes((bs) => bs.map((b) => (b.id === id ? { ...b, ...p } : b)));
   const promptedBoxes = boxes.filter((b) => b.prompt.trim() || b.text.trim());
@@ -322,7 +316,6 @@ export function App() {
     });
   };
 
-  const stopButton = <button className="danger" onClick={() => abortRef.current?.abort()}>Stop</button>;
 
   const outputPanel = (
     <section className="panel">
@@ -368,6 +361,13 @@ export function App() {
             Gallery{gallery.items.length > 0 && <small> {gallery.items.length}</small>}
           </button>
         </nav>
+        {queue.counts.running + queue.counts.queued > 0 && (
+          <div className="qpill" role="status">
+            <i className="spin-dot" />
+            {queue.counts.running} running{queue.counts.queued ? ` · ${queue.counts.queued} queued` : ''}
+            <button className="link" onClick={queue.cancelAll}>Cancel all</button>
+          </div>
+        )}
         <button className="backend" onClick={() => setShowSettings(true)} title="Backend settings">
           <i className={`dot ${settings.provider}`} />
           {provider.label}
@@ -430,11 +430,9 @@ export function App() {
                   <input type="range" min={1} max={4} value={variations} onChange={(e) => setVariations(+e.target.value)} />
                 </label>
                 <div className="cta">
-                  {busy ? stopButton : (
-                    <button className="primary" disabled={!photo || !picked.length} onClick={generatePresets}>
-                      {photo ? `Generate ${total} image${total === 1 ? '' : 's'}` : 'Add a photo first'}
-                    </button>
-                  )}
+                  <button className="primary" disabled={!photo || !picked.length} onClick={generatePresets}>
+                    {photo ? `Generate ${total} image${total === 1 ? '' : 's'}${busyNote}` : 'Add a photo first'}
+                  </button>
                 </div>
               </section>
             ) : (
@@ -492,11 +490,9 @@ export function App() {
                   ))}
                 </ol>
                 <div className="cta">
-                  {busy ? stopButton : (
-                    <button className="primary" disabled={!!editDisabledReason} onClick={generateEdit}>
-                      {editDisabledReason ?? `Generate ${editCount > 1 ? `${editCount} ` : ''}${strategy === 'edit' ? 'edit' : 'layout'}${editCount > 1 ? 's' : ''}`}
-                    </button>
-                  )}
+                  <button className="primary" disabled={!!editDisabledReason} onClick={generateEdit}>
+                    {editDisabledReason ?? `Generate ${editCount > 1 ? `${editCount} ` : ''}${strategy === 'edit' ? 'edit' : 'layout'}${editCount > 1 ? 's' : ''}${busyNote}`}
+                  </button>
                 </div>
               </section>
             )}
@@ -523,10 +519,24 @@ export function App() {
             )}
             <Results
               items={results}
+              counts={queue.counts}
               onOpen={openResults}
+              onCancel={queue.cancel}
+              onCancelAll={queue.cancelAll}
+              onRetry={(it) => queue.retry(it.id, it.status !== 'done')}
+              onRemove={(it) => {
+                if (it.url) URL.revokeObjectURL(it.url);
+                queue.forget(it.id);
+                setResults((rs) => rs.filter((r) => r.id !== it.id));
+              }}
               onClear={() => {
-                results.forEach((r) => r.url && URL.revokeObjectURL(r.url));
-                setResults([]);
+                // keep anything still queued or running
+                const keep = results.filter((r) => r.status === 'queued' || r.status === 'pending');
+                results.filter((r) => !keep.includes(r)).forEach((r) => {
+                  if (r.url) URL.revokeObjectURL(r.url);
+                  queue.forget(r.id);
+                });
+                setResults(keep);
               }}
               onUseAsSource={(it) => it.blob && loadPhoto(it.blob)}
             />

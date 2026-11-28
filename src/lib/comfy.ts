@@ -156,11 +156,11 @@ export async function probeComfy(url: string) {
   return { version: stats.system.comfyui_version ?? 'unknown', edit, layout, flux2 };
 }
 
-async function uploadImage(u: string, blob: Blob, kind = 'ref'): Promise<string> {
+async function uploadImage(u: string, blob: Blob, kind = 'ref', signal?: AbortSignal): Promise<string> {
   const fd = new FormData();
   fd.append('image', blob, `moss-studio-${kind}-${Date.now()}.png`);
   fd.append('overwrite', 'true');
-  const r = await req<{ name: string; subfolder?: string }>(`${u}/upload/image`, { method: 'POST', body: fd });
+  const r = await req<{ name: string; subfolder?: string }>(`${u}/upload/image`, { method: 'POST', body: fd, signal });
   return r.subfolder ? `${r.subfolder}/${r.name}` : r.name;
 }
 
@@ -182,10 +182,10 @@ export function comfyProvider(s: ComfySettings): Provider {
     label: 'ComfyUI',
     caps: { reference: s.editAvailable, layout: true, inpaint: true },
     async generate(r, signal) {
-      const ref = r.reference ? await uploadImage(u, r.reference) : undefined;
+      const ref = r.reference ? await uploadImage(u, r.reference, 'ref', signal) : undefined;
       const initBlob = r.init ?? r.reference;
-      const init = r.mask && initBlob ? (initBlob === r.reference ? ref : await uploadImage(u, initBlob, 'init')) : undefined;
-      const mask = init && r.mask ? await uploadImage(u, r.mask, 'mask') : undefined;
+      const init = r.mask && initBlob ? (initBlob === r.reference ? ref : await uploadImage(u, initBlob, 'init', signal)) : undefined;
+      const mask = init && r.mask ? await uploadImage(u, r.mask, 'mask', signal) : undefined;
       const wf = buildWorkflow(r, s, { ref, init, mask });
       const { prompt_id } = await req<{ prompt_id: string }>(`${u}/prompt`, {
         method: 'POST',
@@ -193,7 +193,14 @@ export function comfyProvider(s: ComfySettings): Provider {
         body: JSON.stringify({ prompt: wf, client_id: clientId }),
         signal,
       });
-      const onAbort = () => fetch(`${u}/queue`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ delete: [prompt_id] }) }).catch(() => {});
+      const post = (path: string, body: unknown) =>
+        fetch(`${u}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+      // pending on the server → delete it; running → targeted interrupt (other prompts keep going)
+      const onAbort = () => {
+        post('/queue', { delete: [prompt_id] });
+        post('/interrupt', { prompt_id });
+      };
+      if (signal?.aborted) onAbort();
       signal?.addEventListener('abort', onAbort, { once: true });
 
       for (;;) {

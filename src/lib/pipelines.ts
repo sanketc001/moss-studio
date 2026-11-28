@@ -1,4 +1,4 @@
-import type { Box, GenRequest, Provider, ResultItem, Subject } from './types';
+import type { Box, GenRequest, Provider, Subject } from './types';
 import { buildLayout, layoutToPrompt } from './layout';
 import { defaultHeadline, editInstruction, fill, type Preset } from './presets';
 import { outputSize, type AspectChoice } from './size';
@@ -13,8 +13,6 @@ export interface Photo {
   /** Content hash; keys the photo in the local gallery so restores can bring it back. */
   id: string;
 }
-
-type Emit = (item: ResultItem) => void;
 
 /** Shared settings snapshot every generated image carries in its metadata. */
 export type MetaBase = Pick<GenMeta, 'subject' | 'backend' | 'output' | 'sourceId'>;
@@ -34,30 +32,31 @@ const seedFor = (c: Common, i: number) => (c.seed === undefined ? randomSeed() :
 let counter = 0;
 const uid = () => `r${Date.now().toString(36)}${(counter++).toString(36)}`;
 
-async function run(
-  c: Common,
-  base: Omit<ResultItem, 'status'>,
-  req: GenRequest,
-  meta: Omit<GenMeta, 'v' | 'app' | 'wm' | 'createdAt' | 'request'>,
-  emit: Emit,
-  signal?: AbortSignal,
-) {
-  emit({ ...base, status: 'pending', prompt: req.prompt });
-  try {
-    const raw = await c.provider.generate(req, signal);
-    const m: GenMeta = {
-      v: 1, app: 'MOSS Studio', wm: newWatermarkId(), createdAt: new Date().toISOString(), ...meta,
-      request: { prompt: req.prompt, negative: req.negative, width: req.width, height: req.height, seed: req.seed, isLayout: req.isLayout, reference: !!req.reference },
-    };
-    const blob = await stampImage(raw, m);
-    const item: ResultItem = { ...base, status: 'done', blob, url: URL.createObjectURL(blob), prompt: req.prompt, meta: m };
-    emit(item);
-    return item;
-  } catch (e) {
-    emit({ ...base, status: 'error', error: (e as Error).message, prompt: req.prompt });
-    if ((e as Error).name === 'AbortError') throw e;
-    return null;
-  }
+/** One queued generation: everything needed to run (or retry) it independently. */
+export interface Job {
+  id: string;
+  group: string;
+  title: string;
+  detail: string;
+  provider: Provider;
+  req: GenRequest;
+  meta: Omit<GenMeta, 'v' | 'app' | 'wm' | 'createdAt' | 'request'>;
+}
+
+/** Generate, then stamp watermark + metadata. */
+export async function executeJob(job: Job, signal?: AbortSignal): Promise<{ blob: Blob; meta: GenMeta }> {
+  const { req } = job;
+  const raw = await job.provider.generate(req, signal);
+  const meta: GenMeta = {
+    v: 1, app: 'MOSS Studio', wm: newWatermarkId(), createdAt: new Date().toISOString(), ...job.meta,
+    request: { prompt: req.prompt, negative: req.negative, width: req.width, height: req.height, seed: req.seed, isLayout: req.isLayout, reference: !!req.reference },
+  };
+  return { blob: await stampImage(raw, meta), meta };
+}
+
+/** Same job, new id (and a new seed unless the seed was fixed). */
+export function retryJob(j: Job, keepSeed: boolean): Job {
+  return { ...j, id: uid(), req: keepSeed ? j.req : { ...j.req, seed: randomSeed() } };
 }
 
 const photoAspect = (p: Photo | null) => (p ? p.width / p.height : null);
@@ -91,28 +90,20 @@ export function presetRequest(
   return { prompt: caption, width, height, seed };
 }
 
-export async function runPresets(
-  o: Common & { subject: Subject; description: string; headline: string; presets: Preset[]; variations: number },
-  emit: Emit,
-  signal?: AbortSignal,
-) {
+export function planPresets(o: Common & { subject: Subject; description: string; headline: string; presets: Preset[]; variations: number }): Job[] {
   const group = uid();
+  const jobs: Job[] = [];
   for (const p of o.presets) {
     for (let v = 0; v < o.variations; v++) {
       const req = presetRequest(p, { ...o, seed: seedFor(o, v) });
-      await run(
-        o,
-        {
-          id: uid(), group, title: p.name + (o.variations > 1 ? ` · v${v + 1}` : ''),
-          detail: `${req.width}×${req.height} · ${req.reference ? 'edit' : req.isLayout ? 'layout' : 't2i'} · seed ${req.seed}`,
-        },
-        req,
-        { ...o.meta, mode: 'preset', preset: { id: p.id, name: p.name }, headline: o.headline, description: o.description },
-        emit,
-        signal,
-      );
+      jobs.push({
+        id: uid(), group, provider: o.provider, req, title: p.name + (o.variations > 1 ? ` · v${v + 1}` : ''),
+        detail: `${req.width}×${req.height} · ${req.reference ? 'edit' : req.isLayout ? 'layout' : 't2i'} · seed ${req.seed}`,
+        meta: { ...o.meta, mode: 'preset', preset: { id: p.id, name: p.name }, headline: o.headline, description: o.description },
+      });
     }
   }
+  return jobs;
 }
 
 /** Plain-language position of a box, e.g. "upper right". */
@@ -155,11 +146,7 @@ export function guidedInstruction(boxes: Box[], caption = '') {
  * photo is kept. `layout`: boxes become a MOSS layout JSON and a new image is composed
  * to match them (text-to-image; the photo only sets the canvas).
  */
-export async function runEdit(
-  o: Common & { strategy: EditStrategy; boxes: Box[]; caption: string; count: number; lockOutside: boolean },
-  emit: Emit,
-  signal?: AbortSignal,
-) {
+export async function planEdit(o: Common & { strategy: EditStrategy; boxes: Box[]; caption: string; count: number; lockOutside: boolean }): Promise<Job[]> {
   const group = uid();
   const reference = o.strategy === 'edit' ? o.photo?.blob : undefined;
   const isLayout = o.strategy === 'layout';
@@ -173,18 +160,13 @@ export async function runEdit(
     : guidedInstruction(o.boxes, o.caption);
   const mask = masked ? await boxMask(used, width, height, Math.max(8, Math.round(0.03 * Math.min(width, height)))) : undefined;
   const init = mask ? o.photo!.blob : undefined;
-  for (let i = 0; i < o.count; i++) {
+  return Array.from({ length: o.count }, (_, i): Job => {
     const req: GenRequest = { prompt, isLayout, width, height, seed: seedFor(o, i), reference, mask, init, negative: reference ? '' : undefined };
-    await run(
-      o,
-      {
-        id: uid(), group, title: `${isLayout ? 'Layout' : 'Edit'}${o.count > 1 ? ` · v${i + 1}` : ''}`,
-        detail: `${width}×${height} · ${used.length} box(es)${mask ? ' · boxes only' : reference ? ' · whole photo' : ' · new image'} · seed ${req.seed}`,
-      },
-      req,
-      { ...o.meta, mode: 'edit', edit: { strategy: o.strategy, caption: o.caption, boxes: o.boxes, lockOutside: o.lockOutside } },
-      emit,
-      signal,
-    );
-  }
+    return {
+      id: uid(), group, provider: o.provider, req, title: `${isLayout ? 'Layout' : 'Edit'}${o.count > 1 ? ` · v${i + 1}` : ''}`,
+      detail: `${width}×${height} · ${used.length} box(es)${mask ? ' · boxes only' : reference ? ' · whole photo' : ' · new image'} · seed ${req.seed}`,
+      // copy boxes: the canvas keeps editing them after the job is queued
+      meta: { ...o.meta, mode: 'edit', edit: { strategy: o.strategy, caption: o.caption, boxes: o.boxes.map((b) => ({ ...b })), lockOutside: o.lockOutside } },
+    };
+  });
 }

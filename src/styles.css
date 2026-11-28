@@ -203,6 +203,18 @@ button.sm { padding: 4px 10px; font-size: 12.5px; border-radius: 7px; }
 .toast.info { background: #16200d; border-color: color-mix(in srgb, var(--accent) 60%, transparent); color: #e4f7c8; }
 .toast button { flex: none; }
 
+/* ---------- job queue ---------- */
+.job { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--muted); }
+.job.queued strong { font: 600 22px var(--mono); color: var(--text); }
+.job.queued small { font-size: 12px; }
+.elapsed { font: 12px var(--mono); }
+.card.queued { border-style: dashed; }
+.card.cancelled { opacity: 0.7; }
+.results header .actions { display: flex; gap: 6px; }
+.qpill { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); border: 1px solid var(--line2); border-radius: 999px; padding: 5px 12px; background: var(--bg2); }
+.qpill .link { font-size: 12px; }
+.spin-dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--line2); border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
+
 /* ---------- drop overlay ---------- */
 .drop-overlay { position: fixed; inset: 0; z-index: 70; background: color-mix(in srgb, var(--bg) 75%, transparent); backdrop-filter: blur(3px); display: grid; place-items: center; pointer-events: none; padding: 16px; }
 .drop-overlay div { border: 2px dashed var(--accent); border-radius: 18px; padding: 36px 40px; display: flex; flex-direction: column; gap: 6px; text-align: center; background: var(--bg2); }
@@ -263,6 +275,7 @@ button.link { background: none; border: 0; color: var(--accent); cursor: pointer
   .top { flex-wrap: wrap; padding: 10px 16px; }
   .tabs { order: 3; width: 100%; justify-content: center; margin: 0; }
   .backend { margin-left: auto; }
+  .qpill { order: 2; }
   .drop { min-height: 240px; }
   .viewer { grid-template-columns: 1fr; grid-template-rows: 58vh 1fr; }
   .viewer-side { border-left: 0; border-top: 1px solid var(--line); }
