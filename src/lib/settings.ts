@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ProviderId } from './types';
+import type { AspectChoice } from './size';
 
 export interface Settings {
   provider: ProviderId;
@@ -22,6 +23,7 @@ export interface Settings {
   };
   fal: { key: string; steps: number; cfg: number };
   megapixels: number;
+  aspect: AspectChoice;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -43,6 +45,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   fal: { key: '', steps: 50, cfg: 3 },
   megapixels: 1,
+  aspect: 'match',
 };
 
 const KEY = 'moss-studio.settings.v1';

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildWorkflow, OUTPUT_NODE } from './comfy';
 import { DEFAULT_SETTINGS } from './settings';
-import { presetRequest, regionInstruction } from './pipelines';
+import { describePosition, guidedInstruction, presetRequest } from './pipelines';
 import { PRESETS } from './presets';
 import type { Provider } from './types';
 
@@ -31,12 +31,31 @@ describe('buildWorkflow', () => {
   });
 
   it('edit routes model + conditioning through ApplyMossImageEdit', () => {
-    const wf = buildWorkflow(req, s, 'ref.png');
+    const wf = buildWorkflow(req, s, { ref: 'ref.png' });
     links(wf);
     expect(wf['11'].inputs.image).toBe('ref.png');
     expect(wf['12'].class_type).toBe('ApplyMossImageEdit');
     expect(wf['15'].inputs.model).toEqual(['12', 0]);
     expect(wf['7'].inputs).toMatchObject({ positive: ['12', 1], negative: ['12', 2], steps: s.editSteps, cfg: s.editCfg });
+  });
+
+  it('masked edit starts from the photo latent and only denoises the mask', () => {
+    const wf = buildWorkflow(req, s, { ref: 'ref.png', init: 'ref.png', mask: 'mask.png' });
+    links(wf);
+    expect(wf['6']).toBeUndefined();
+    expect(wf['22'].inputs).toMatchObject({ image: 'mask.png' });
+    expect(wf['20'].inputs).toMatchObject({ image: ['11', 0], width: 1024, height: 768 });
+    expect(wf['7'].inputs).toMatchObject({ latent_image: ['23', 0], model: ['24', 0] });
+    expect(wf['24'].inputs.model).toEqual(['15', 0]);
+  });
+
+  it('masked layout fill starts from the photo without the Edit patch', () => {
+    const wf = buildWorkflow({ ...req, isLayout: true }, s, { init: 'photo.png', mask: 'mask.png' });
+    links(wf);
+    expect(Object.values(wf).some((n) => n.class_type === 'ApplyMossImageEdit')).toBe(false);
+    expect(wf['19'].inputs.image).toBe('photo.png');
+    expect(wf['20'].inputs.image).toEqual(['19', 0]);
+    expect(wf['7'].inputs.latent_image).toEqual(['23', 0]);
   });
 
   it('can disable skip-layer guidance', () => {
@@ -46,20 +65,21 @@ describe('buildWorkflow', () => {
   });
 });
 
+const photo = { blob: new Blob(['x']), url: '', width: 1200, height: 800, id: 'abc' };
+const mk = (reference: boolean): Provider => ({ id: 'demo', label: '', caps: { reference, layout: true }, generate: async () => new Blob() });
+
 describe('presetRequest', () => {
-  const photo = { blob: new Blob(['x']), url: '', width: 100, height: 100 };
-  const mk = (reference: boolean): Provider => ({ id: 'demo', label: '', caps: { reference, layout: true }, generate: async () => new Blob() });
   const poster = PRESETS.find((p) => p.id === 'p-ad')!;
 
   it('uses the photo as reference when the provider supports edit', () => {
-    const r = presetRequest(poster, { provider: mk(true), photo, subject: 'product', description: '', headline: 'SUMMER', megapixels: 1 });
+    const r = presetRequest(poster, { provider: mk(true), photo, subject: 'product', description: '', headline: 'SUMMER', megapixels: 1, aspect: 'match', seed: 1 });
     expect(r.reference).toBe(photo.blob);
     expect(r.prompt).toContain('"SUMMER"');
     expect(r.prompt).toContain("product's exact shape");
   });
 
   it('falls back to a layout JSON for post presets without edit', () => {
-    const r = presetRequest(poster, { provider: mk(false), photo, subject: 'product', description: 'a white sneaker', headline: 'SUMMER', megapixels: 1 });
+    const r = presetRequest(poster, { provider: mk(false), photo, subject: 'product', description: 'a white sneaker', headline: 'SUMMER', megapixels: 1, aspect: 'style', seed: 1 });
     expect(r.isLayout).toBe(true);
     const l = JSON.parse(r.prompt);
     expect(l.items[0]).toMatchObject({ label: 'text', text: 'SUMMER' });
@@ -68,15 +88,38 @@ describe('presetRequest', () => {
   });
 });
 
-describe('regionInstruction', () => {
-  const box = { id: '1', x: 0, y: 0, w: 1, h: 1, label: 'object' as const, text: '' };
-  it('quotes text boxes', () => {
-    expect(regionInstruction({ ...box, label: 'text', text: 'OPEN', prompt: 'neon sign' })).toContain('"OPEN"');
+describe('output size', () => {
+  const p = (aspect: 'match' | 'style' | '9:16') => presetRequest(PRESETS.find((x) => x.id === 'p-ad')!, { provider: mk(true), photo, subject: 'product', description: '', headline: '', megapixels: 1, aspect, seed: 1 });
+  it('matches the photo aspect by default', () => {
+    const r = p('match');
+    expect(Math.abs(r.width / r.height - 1.5)).toBeLessThan(0.02);
   });
-  it('wraps plain descriptions as an edit instruction', () => {
-    expect(regionInstruction({ ...box, prompt: 'a silver cap' })).toMatch(/^Change the object .* into a silver cap/);
+  it('can use the style aspect or a fixed ratio', () => {
+    expect(p('style').width / p('style').height).toBeCloseTo(0.8, 1);
+    expect(p('9:16').width / p('9:16').height).toBeCloseTo(9 / 16, 1);
   });
-  it('keeps imperative prompts as-is', () => {
-    expect(regionInstruction({ ...box, prompt: 'Make the cap silver.' })).toMatch(/^Make the cap silver\. Keep/);
+});
+
+describe('guidedInstruction', () => {
+  const box = { id: '1', x: 0.7, y: 0.6, w: 0.25, h: 0.3, label: 'object' as const, text: '', prompt: '' };
+  it('describes box positions', () => {
+    expect(describePosition(box)).toBe('the area in the lower right of the image');
+    expect(describePosition({ x: 0.3, y: 0.3, w: 0.4, h: 0.4 })).toBe('the area in the center of the image');
+    expect(describePosition({ x: 0.3, y: 0, w: 0.4, h: 0.2 })).toBe('the area at the top center of the image');
+    expect(describePosition({ x: 0.8, y: 0.4, w: 0.15, h: 0.3 })).toBe('the area on the right side of the image');
+  });
+  it('combines every prompted box into one edit instruction', () => {
+    const t = guidedInstruction([
+      { ...box, prompt: 'a plate of croissants' },
+      { ...box, id: '2', x: 0.1, y: 0.05, w: 0.5, h: 0.15, label: 'text', text: 'GOOD MORNING', prompt: 'black serif' },
+      { ...box, id: '3' },
+    ]);
+    expect(t.startsWith('Edit this photo: 1) in the area in the lower right of the image, replace the object or content there with a plate of croissants. 2) ')).toBe(true);
+    expect(t).toContain('add the text "GOOD MORNING" written as black serif');
+    expect(t).not.toContain('3)');
+    expect(t).toContain('exactly unchanged');
+  });
+  it('keeps imperative prompts', () => {
+    expect(guidedInstruction([{ ...box, prompt: 'Make the mug red.' }])).toContain('in the area in the lower right of the image: make the mug red.');
   });
 });

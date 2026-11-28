@@ -15,7 +15,7 @@ function hash(s: string) {
 export const demoProvider: Provider = {
   id: 'demo',
   label: 'Demo (offline)',
-  caps: { reference: true, layout: true },
+  caps: { reference: true, layout: true, inpaint: true },
   async generate(r, signal) {
     await new Promise((res, rej) => {
       const t = setTimeout(res, 500 + Math.random() * 700);
@@ -76,6 +76,21 @@ export const demoProvider: Provider = {
     ctx.fillStyle = '#fff';
     const label = r.isLayout ? 'layout' : r.prompt;
     ctx.fillText(`DEMO · ${label.slice(0, 70)}`, fs / 2, c.height - fs * 0.65);
+    const base = r.mask && (r.init ?? r.reference);
+    if (base && r.mask) {
+      // mimic a masked generation: keep the photo, show the change only inside the mask
+      const [photo, m] = await Promise.all([blobToImage(base), blobToImage(r.mask)]);
+      const { c: mc, ctx: mctx } = makeCanvas(c.width, c.height);
+      mctx.drawImage(m, 0, 0, c.width, c.height);
+      const md = mctx.getImageData(0, 0, c.width, c.height);
+      const layer = ctx.getImageData(0, 0, c.width, c.height);
+      for (let i = 0; i < md.data.length; i += 4) layer.data[i + 3] = md.data[i];
+      mctx.putImageData(layer, 0, 0);
+      const s = Math.max(c.width / photo.naturalWidth, c.height / photo.naturalHeight);
+      ctx.clearRect(0, 0, c.width, c.height);
+      ctx.drawImage(photo, (c.width - photo.naturalWidth * s) / 2, (c.height - photo.naturalHeight * s) / 2, photo.naturalWidth * s, photo.naturalHeight * s);
+      ctx.drawImage(mc, 0, 0);
+    }
     return canvasToBlob(c);
   },
 };

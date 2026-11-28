@@ -15,8 +15,11 @@ export const OUTPUT_NODE = '9';
  * Build a ComfyUI API-format graph for MOSS-Image.
  * - Text-to-image / layout: native MOSS nodes (UNETLoader + CLIPLoader type moss_image + Flux2 latent).
  * - With refImageName: MOSS Image Edit (ComfyUI-Moss-Image-Edit's ApplyMossImageEdit + model patch).
+ * - With init + mask: the photo is VAE-encoded as the starting latent and only the (soft) masked
+ *   area is denoised (SetLatentNoiseMask + DifferentialDiffusion) — works for edit and layout.
  */
-export function buildWorkflow(req: GenRequest, s: ComfySettings, refImageName?: string): Workflow {
+export function buildWorkflow(req: GenRequest, s: ComfySettings, files: { ref?: string; init?: string; mask?: string } = {}): Workflow {
+  const refImageName = files.ref;
   const edit = !!refImageName;
   const wf: Workflow = {
     '1': { class_type: 'UNETLoader', inputs: { unet_name: s.unet, weight_dtype: 'default' } },
@@ -62,13 +65,30 @@ export function buildWorkflow(req: GenRequest, s: ComfySettings, refImageName?: 
     model = ['15', 0];
   }
 
+  let latent: Link = ['6', 0];
+  if (files.mask && (files.init || edit)) {
+    let pixels: Link = ['11', 0];
+    if (files.init && files.init !== refImageName) {
+      wf['19'] = { class_type: 'LoadImage', inputs: { image: files.init } };
+      pixels = ['19', 0];
+    }
+    wf['20'] = { class_type: 'ImageScale', inputs: { image: pixels, upscale_method: 'lanczos', width: req.width, height: req.height, crop: 'disabled' } };
+    wf['21'] = { class_type: 'VAEEncode', inputs: { pixels: ['20', 0], vae: ['3', 0] } };
+    wf['22'] = { class_type: 'LoadImageMask', inputs: { image: files.mask, channel: 'red' } };
+    wf['23'] = { class_type: 'SetLatentNoiseMask', inputs: { samples: ['21', 0], mask: ['22', 0] } };
+    wf['24'] = { class_type: 'DifferentialDiffusion', inputs: { model } };
+    model = ['24', 0];
+    latent = ['23', 0];
+    delete wf['6'];
+  }
+
   wf['7'] = {
     class_type: 'KSampler',
     inputs: {
       model,
       positive,
       negative,
-      latent_image: ['6', 0],
+      latent_image: latent,
       seed: req.seed,
       steps: edit ? s.editSteps : s.steps,
       cfg: edit ? s.editCfg : s.cfg,
@@ -136,9 +156,9 @@ export async function probeComfy(url: string) {
   return { version: stats.system.comfyui_version ?? 'unknown', edit, layout, flux2 };
 }
 
-async function uploadImage(u: string, blob: Blob): Promise<string> {
+async function uploadImage(u: string, blob: Blob, kind = 'ref'): Promise<string> {
   const fd = new FormData();
-  fd.append('image', blob, `moss-studio-ref-${Date.now()}.png`);
+  fd.append('image', blob, `moss-studio-${kind}-${Date.now()}.png`);
   fd.append('overwrite', 'true');
   const r = await req<{ name: string; subfolder?: string }>(`${u}/upload/image`, { method: 'POST', body: fd });
   return r.subfolder ? `${r.subfolder}/${r.name}` : r.name;
@@ -160,10 +180,13 @@ export function comfyProvider(s: ComfySettings): Provider {
   return {
     id: 'comfy',
     label: 'ComfyUI',
-    caps: { reference: s.editAvailable, layout: true },
+    caps: { reference: s.editAvailable, layout: true, inpaint: true },
     async generate(r, signal) {
       const ref = r.reference ? await uploadImage(u, r.reference) : undefined;
-      const wf = buildWorkflow(r, s, ref);
+      const initBlob = r.init ?? r.reference;
+      const init = r.mask && initBlob ? (initBlob === r.reference ? ref : await uploadImage(u, initBlob, 'init')) : undefined;
+      const mask = init && r.mask ? await uploadImage(u, r.mask, 'mask') : undefined;
+      const wf = buildWorkflow(r, s, { ref, init, mask });
       const { prompt_id } = await req<{ prompt_id: string }>(`${u}/prompt`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

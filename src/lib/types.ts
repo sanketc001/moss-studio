@@ -1,3 +1,5 @@
+import type { GenMeta } from './meta';
+
 export type Subject = 'product' | 'place' | 'person';
 export type BoxLabel = 'object' | 'character' | 'text';
 
@@ -23,6 +25,12 @@ export interface GenRequest {
   seed: number;
   /** When set, the provider runs MOSS Image Edit with this as the reference image. */
   reference?: Blob;
+  /**
+   * Optional soft mask (grayscale PNG at width×height, white = regenerate) plus the photo to
+   * start from: the sampler only denoises the masked area, so the rest of the photo stays put.
+   */
+  mask?: Blob;
+  init?: Blob;
   /** True when prompt is a layout JSON (lets hosted APIs disable prompt expansion). */
   isLayout?: boolean;
 }
@@ -32,6 +40,8 @@ export interface Capabilities {
   reference: boolean;
   /** Understands MOSS layout JSON prompts. */
   layout: boolean;
+  /** Can start from a photo + mask and only regenerate the masked area. */
+  inpaint?: boolean;
 }
 
 export interface Provider {
@@ -54,4 +64,6 @@ export interface ResultItem {
   error?: string;
   /** The exact prompt sent, for inspection. */
   prompt?: string;
+  /** Embedded settings (also inside the PNG). */
+  meta?: GenMeta;
 }

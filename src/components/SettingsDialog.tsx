@@ -106,12 +106,6 @@ export function SettingsDialog({ settings, onChange, onClose }: Props) {
           </section>
         )}
 
-        <section className="fields">
-          <label className="row">
-            <span>Output size · {settings.megapixels.toFixed(1)} MP</span>
-            <input type="range" min={0.5} max={2} step={0.25} value={settings.megapixels} onChange={(e) => onChange({ ...settings, megapixels: +e.target.value })} />
-          </label>
-        </section>
       </div>
     </div>
   );
