@@ -269,12 +269,13 @@ export function App() {
     );
 
   const generateEdit = () =>
-    photo && go((signal) => runEdit({ ...common(), strategy, boxes, caption, count: editCount, lockOutside }, emit, signal));
+    photo && go((signal) => runEdit({ ...common(), strategy, boxes, caption, count: editCount, lockOutside: strategy === 'edit' || lockOutside }, emit, signal));
 
   const updateBox = (id: string, p: Partial<Box>) => setBoxes((bs) => bs.map((b) => (b.id === id ? { ...b, ...p } : b)));
   const promptedBoxes = boxes.filter((b) => b.prompt.trim() || b.text.trim());
   const editBlocked = strategy === 'edit' && !provider.caps.reference;
   const canLockLayout = !!(provider.caps.inpaint || provider.caps.reference);
+  const layoutInPhoto = lockOutside && canLockLayout;
 
   const editDisabledReason = !photo
     ? 'Add a photo'
@@ -288,10 +289,11 @@ export function App() {
 
   const total = picked.length * variations;
   const photoAspect = photo ? photo.width / photo.height : null;
+  const editKeepsShape = mode === 'edit' && (strategy === 'edit' || layoutInPhoto);
   const sizeLabel =
     mode === 'presets' && settings.aspect === 'style'
       ? 'size varies by style'
-      : (({ width, height }) => `${width}×${height} px`)(outputSize(settings.aspect === 'style' ? 'match' : settings.aspect, settings.megapixels, photoAspect, 1));
+      : (({ width, height }) => `${width}×${height} px`)(outputSize(settings.aspect === 'style' || editKeepsShape ? 'match' : settings.aspect, settings.megapixels, photoAspect, 1));
 
   const openResults = (it: ResultItem) => {
     const done = results.filter((r) => r.status === 'done' && r.blob);
@@ -328,7 +330,7 @@ export function App() {
       <div className="two">
         <label className="row">
           <span>Aspect ratio</span>
-          <select value={settings.aspect} onChange={(e) => setSettings((s) => ({ ...s, aspect: e.target.value as typeof s.aspect }))}>
+          <select value={editKeepsShape ? 'match' : settings.aspect} disabled={editKeepsShape} title={editKeepsShape ? 'Edits keep the photo’s shape' : undefined} onChange={(e) => setSettings((s) => ({ ...s, aspect: e.target.value as typeof s.aspect }))}>
             {ASPECTS.filter((a) => mode === 'presets' || a.id !== 'style').map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
           </select>
         </label>
@@ -440,25 +442,22 @@ export function App() {
                 <h3>Edit strategy</h3>
                 <div className="seg two">
                   <button className={strategy === 'edit' ? 'on' : ''} onClick={() => setStrategy('edit')}>Guided edit</button>
-                  <button className={strategy === 'layout' ? 'on' : ''} onClick={() => setStrategy('layout')}>Layout recompose</button>
+                  <button className={strategy === 'layout' ? 'on' : ''} onClick={() => setStrategy('layout')}>Layout</button>
                 </div>
                 <p className="note">
                   {strategy === 'edit'
-                    ? 'MOSS Image Edit applies every box prompt in one pass, guided by where each box is. Nothing is cut out or pasted back.'
-                    : lockOutside && canLockLayout
-                      ? 'Boxes become a MOSS layout JSON and are painted into your photo at their exact positions. No Edit node needed.'
-                      : 'Boxes become a MOSS layout JSON: a brand-new image whose composition follows your boxes and captions.'}
+                    ? 'MOSS Image Edit re-generates only the boxes (soft edges), guided by each box prompt and the whole photo. Good for objects, accessories and clothing.'
+                    : layoutInPhoto
+                      ? 'Each box becomes a MOSS layout item painted into your photo at its exact position; the rest stays. Most exact placement; great for text and signs. No Edit node needed.'
+                      : 'Boxes become a MOSS layout JSON for a brand-new image whose composition follows your boxes.'}
                 </p>
-                <div className="checks">
-                  <label
-                    className={strategy === 'layout' && !canLockLayout ? 'disabled' : ''}
-                    title="Generation starts from your photo and only the boxes (with soft edges) are re-generated, inside the sampler. Off: the whole image may change."
-                  >
-                    <input type="checkbox" checked={lockOutside && (strategy === 'edit' || canLockLayout)} disabled={strategy === 'layout' && !canLockLayout} onChange={(e) => setLockOutside(e.target.checked)} />
-                    Only change inside the boxes (recommended)
-                  </label>
-                </div>
-                {editBlocked && <p className="warn">Your backend has no MOSS Image Edit. Install it in ComfyUI, or switch to Layout recompose.</p>}
+                {strategy === 'layout' && (
+                  <div className="seg two">
+                    <button className={layoutInPhoto ? 'on' : ''} disabled={!canLockLayout} onClick={() => setLockOutside(true)}>Into my photo</button>
+                    <button className={!layoutInPhoto ? 'on' : ''} onClick={() => setLockOutside(false)}>New image</button>
+                  </div>
+                )}
+                {editBlocked && <p className="warn">Your backend has no MOSS Image Edit. Install it in ComfyUI, or use Layout → Into my photo.</p>}
                 <label className="row">
                   <span>{strategy === 'edit' ? 'Overall instruction (optional)' : 'Whole-image caption'}</span>
                   <textarea rows={2} value={caption} onChange={(e) => setCaption(e.target.value)} placeholder={strategy === 'edit' ? 'e.g. Make it a cozy morning breakfast scene' : 'A sunlit editorial product photo on a marble counter'} />

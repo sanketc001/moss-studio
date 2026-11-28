@@ -4,8 +4,10 @@ Web studio for [MOSS-Image](https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT)
 
 - **Styles**: generate preset style variations and social posts (studio packshot, lifestyle, luxury, flat lay, golden hour, neon night, pro headshot, magazine cover, travel poster…). Every style card shows a real MOSS sample made from the bundled sample photo. Post styles render a headline.
 - **Edit Mode**: draw, move and resize bounding boxes on the photo, write a prompt per box (object, character, or exact text), and generate:
-  - **Guided edit**: MOSS Image Edit applies every box prompt in one pass. With **Only change inside the boxes** (default), generation starts from your photo and only the boxes are re-generated, with soft edges, inside the sampler (`SetLatentNoiseMask` + `DifferentialDiffusion`). Nothing is cut out and pasted back.
-  - **Layout recompose**: boxes become a MOSS layout JSON (`abs_centralized`, `yxyx`). With *Only change inside the boxes* the layout is painted into your photo at the exact box positions; this needs no Edit node. Without it you get a brand-new image that follows your boxes.
+  - **Guided edit**: MOSS Image Edit applies every box prompt in one pass. Generation starts from your photo and only the boxes are re-generated, with soft edges, inside the sampler (`SetLatentNoiseMask` + `DifferentialDiffusion`). Nothing is cut out and pasted back. Good for objects, accessories and clothing.
+  - **Layout**: boxes become a MOSS layout JSON (`abs_centralized`, `yxyx`).
+    - *Into my photo* paints each item into the photo at its exact box position, using the same mask technique, and needs no Edit node. Gives the most exact placement, which suits text and signs.
+    - *New image* composes a fresh image that follows the boxes.
 - **Output size**: *Match photo* (default), *Style default*, or a fixed 1:1 / 4:5 / 3:4 / 2:3 / 9:16 / 4:3 / 3:2 / 16:9, at 0.5–2 MP. Sides are multiples of 16, between 512 and 2048. You can also use a fixed or random seed.
 - **Viewer**: click any result for a full-size view (click toggles 100%, ← → to step, C compares with the source photo), with download, **Restore settings**, *Use as source*, and every parameter used.
 - **Gallery**: every image is kept in this browser (IndexedDB) with search, filters, multi-select delete and the viewer.
@@ -58,6 +60,23 @@ Outputs are also saved in ComfyUI under `output/moss-studio/`.
 ### fal.ai
 
 Paste your key in Settings. It is stored only in your browser's localStorage and is sent only to `fal.run`. When you send your own layout JSON, the app sets `enable_prompt_expansion: false`.
+
+## Verified results (RTX 4070 Laptop, MOSS-Image SFT int8 + Moss-Image-Edit)
+
+These runs used the app's own ComfyUI graphs and the bundled sample photos at about 0.6 MP. Each image takes 70–100 s.
+
+| Use case | Mode | Result |
+|---|---|---|
+| Mug: napkin → croissant plate, "GOOD MORNING" on the wall | Guided edit | ✅ mug and room untouched, object and text in their boxes |
+| Same | Layout → Into my photo | ✅ boxes filled more fully; text spans its box exactly |
+| Street: bike → red Vespa, balloon in the sky | Guided edit / Layout → Into my photo | ✅ street unchanged |
+| Portrait: add sunglasses | Guided edit | ✅ face and everything else unchanged |
+| Portrait: denim jacket + red beanie | Guided edit, and Layout → Into my photo | ✅ same face; draw the box over the whole garment |
+| Same edits without a mask (whole photo) | — | ❌ the mug vanished, the street was re-rendered, and the glasses ended up on his head with the shot reframed. This is why edits are always boxes-only now |
+| All 17 styles at *Match photo* | Styles | ✅ product, place and person kept. Person styles are worded as background, outfit and light changes; earlier wording swapped the person |
+| Style at 9:16 from a square photo | Styles | ✅ product kept (gradient bands top and bottom) |
+
+Settings checked on the masked mug edit: cfg 4 vs 2.5/5.5 and 30 vs 20 steps all look nearly the same, so 20 steps is a safe speed-up. Partial denoise (<1) with a mask leaves the boxes unchanged, so the app always uses 1. Headline styles add "no other text" and other styles add "no text", because MOSS otherwise invents gibberish captions or app UI.
 
 ## Develop
 

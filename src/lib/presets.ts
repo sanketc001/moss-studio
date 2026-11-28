@@ -86,17 +86,17 @@ export const PRESETS: Preset[] = [
   // ---------- person ----------
   {
     id: 'h-headshot', name: 'Pro Headshot', blurb: 'LinkedIn-ready portrait', subjects: ['person'], aspect: 4 / 5,
-    instruction: 'Make a professional corporate headshot of {subject} wearing smart business attire against a soft neutral gray studio backdrop with flattering softbox lighting.',
+    instruction: 'Keep the same person in the same pose and framing. Only change the background to a soft neutral gray studio backdrop, change the clothing to a smart navy blazer, and use flattering softbox lighting.',
     caption: 'Professional corporate headshot of {subject} in smart business attire, soft neutral gray studio backdrop, flattering softbox lighting.',
   },
   {
     id: 'h-cinematic', name: 'Cinematic', blurb: 'Film still look', subjects: ['person'], aspect: 16 / 9,
-    instruction: 'Turn this into a cinematic film still of {subject} with anamorphic framing, moody teal and orange grading, soft haze and shallow depth of field.',
+    instruction: 'Keep the same person in the same pose. Turn the photo into a cinematic film still with moody teal and orange grading, soft haze and shallow depth of field.',
     caption: 'Cinematic film still of {subject}, anamorphic framing, moody teal and orange grade, soft haze, shallow depth of field.',
   },
   {
     id: 'h-editorial', name: 'Fashion Editorial', blurb: 'High-fashion shoot', subjects: ['person'], aspect: 3 / 4,
-    instruction: 'Restyle {subject} in a high-fashion editorial shoot with a bold colored seamless backdrop, hard flash lighting and a confident pose.',
+    instruction: 'Keep the same person in the same pose and framing. Only change the background to a bold colored seamless studio backdrop, restyle the outfit as high fashion, and use hard flash lighting.',
     caption: 'High-fashion editorial photograph of {subject}, bold colored seamless backdrop, hard flash lighting, confident pose.',
   },
   {
@@ -106,14 +106,14 @@ export const PRESETS: Preset[] = [
   },
   {
     id: 'h-cover', name: 'Magazine Cover', blurb: 'Cover with masthead', subjects: ['person'], aspect: 3 / 4,
-    instruction: 'Turn this into a glossy magazine cover featuring {subject} with the masthead "{headline}" in large elegant serif type across the top.',
+    instruction: 'Keep the same person in the same pose. Turn the photo into a glossy magazine cover: add the masthead "{headline}" in large elegant serif type across the top, behind the head, with polished studio color grading.',
     caption: 'Glossy fashion magazine cover featuring {subject}, studio lighting, large elegant serif masthead across the top.',
     post: { text: { x: 0.05, y: 0.03, w: 0.9, h: 0.16, prompt: 'large elegant serif magazine masthead' }, subject: { x: 0.1, y: 0.18, w: 0.8, h: 0.82, prompt: '' } },
   },
   // ---------- any ----------
   {
     id: 'a-story', name: 'Story 9:16', blurb: 'Vertical social story', subjects: ['product', 'place', 'person'], aspect: 9 / 16,
-    instruction: 'Recompose {subject} as a vertical social media story image with vibrant, trendy color grading and space at the top and bottom.',
+    instruction: 'Restyle the photo of {subject} with vibrant, bold, trendy color grading, saturated gradient lighting and a clean modern backdrop. It is a photograph, not a screenshot: no app interface, icons or buttons.',
     caption: 'Vertical social media story image of {subject}, vibrant trendy color grading, clean composition.',
   },
 ];
@@ -125,7 +125,10 @@ export function fill(t: string, vars: Record<string, string>) {
 }
 
 export function editInstruction(p: Preset, subject: Subject, headline: string) {
-  let t = fill(p.instruction, { subject: SUBJECT_NOUN[subject], headline: headline || defaultHeadline(subject) });
+  let t = (subject === 'person' ? 'Same person, same face. ' : '') + fill(p.instruction, { subject: SUBJECT_NOUN[subject], headline: headline || defaultHeadline(subject) });
+  // without this MOSS tends to add filler gibberish lines under the headline
+  // without these MOSS tends to invent filler gibberish text
+  t += p.post ? ' The headline is the only text in the image: no other words, captions, taglines or logos.' : ' Do not add any text, letters or logos.';
   t += ' ' + KEEP[subject];
   return t;
 }

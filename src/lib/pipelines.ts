@@ -161,12 +161,13 @@ export async function runEdit(
   signal?: AbortSignal,
 ) {
   const group = uid();
-  const { width, height } = outputSize(o.aspect === 'style' ? 'match' : o.aspect, o.megapixels, photoAspect(o.photo));
   const reference = o.strategy === 'edit' ? o.photo?.blob : undefined;
   const isLayout = o.strategy === 'layout';
   const used = o.boxes.filter((b) => b.prompt.trim() || b.text.trim());
   // with lockOutside the photo is the starting point for both strategies (layout needs no Edit node)
   const masked = o.lockOutside && !!o.photo && used.length > 0 && (o.provider.caps.reference || (isLayout && o.provider.caps.inpaint));
+  // edits keep the photo's shape (boxes are drawn on it); only a new layout image can be reshaped
+  const { width, height } = outputSize(masked || reference || o.aspect === 'style' ? 'match' : o.aspect, o.megapixels, photoAspect(o.photo));
   const prompt = isLayout
     ? layoutToPrompt(buildLayout(o.caption.trim() || (masked ? MASKED_LAYOUT_CAPTION : 'A high quality photograph'), isLayout && masked ? used : o.boxes, width, height))
     : guidedInstruction(o.boxes, o.caption);
