@@ -78,9 +78,15 @@ export async function runPresets(
   }
 }
 
+const IMPERATIVE = /^(change|replace|make|turn|add|remove|put|place|swap|convert|transform|recolou?r|paint|give|erase|delete|edit|set)\b/i;
+const KEEP_REST = 'Keep the background, surroundings, framing, perspective, lighting and colors of everything else exactly unchanged.';
+
+/** MOSS Image Edit wants instructions ("change X to Y"), not captions; wrap plain descriptions. */
 export function regionInstruction(b: Box) {
-  const what = b.label === 'text' ? `Add the text "${b.text}" here: ${b.prompt}` : b.prompt;
-  return `${what.trim().replace(/\.$/, '')}. Keep the perspective, lighting, colors and composition consistent so the result blends seamlessly with its surroundings.`;
+  const p = b.prompt.trim().replace(/\.$/, '');
+  if (b.label === 'text') return `Add the text "${b.text}" in the center of this image${p ? `, styled as ${p}` : ''}. ${KEEP_REST}`;
+  if (IMPERATIVE.test(p)) return `${p}. ${KEEP_REST}`;
+  return `Change the object in the center of this image into ${p}, matching the scene's lighting and perspective. ${KEEP_REST}`;
 }
 
 /**
@@ -113,8 +119,8 @@ export async function runRegional(
     const r = await run(o.provider, { id: uid(), group, title: `Box ${i + 1}`, detail: b.prompt.slice(0, 60) || b.text }, req, emit, signal);
     if (!r?.blob) continue;
     const patch = await blobToImage(r.blob);
-    // feather within the context padding so the box itself is fully replaced
-    featherComposite(out, patch, outer, Math.max(8, Math.min(64, o.pad * Math.min(inner.w, inner.h))));
+    // only the box is replaced; the padding was context and fades back to the original
+    featherComposite(out, patch, outer, inner, Math.max(6, Math.min(48, o.pad * Math.min(inner.w, inner.h))));
     applied++;
   }
   if (!applied) {

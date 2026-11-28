@@ -67,17 +67,17 @@ export function padRect(r: Rect, pad: number, W: number, H: number): Rect {
 }
 
 /**
- * Paste `patch` over `dest` within `outer`, with a soft feathered edge so the
- * regenerated region blends into the untouched photo.
+ * Paste `patch` (generated for the padded `outer` crop) over `dest`, keeping only the
+ * `inner` box with a soft edge so it blends into the untouched photo.
  */
-export function featherComposite(dest: HTMLCanvasElement, patch: CanvasImageSource, outer: Rect, feather: number) {
+export function featherComposite(dest: HTMLCanvasElement, patch: CanvasImageSource, outer: Rect, inner: Rect, feather: number) {
   const { c: layer, ctx: lctx } = makeCanvas(outer.w, outer.h);
   lctx.drawImage(patch, 0, 0, layer.width, layer.height);
-  const f = Math.max(1, Math.min(feather, Math.min(outer.w, outer.h) / 4));
+  const f = Math.max(1, feather);
   const { c: mask, ctx: mctx } = makeCanvas(outer.w, outer.h);
   mctx.filter = `blur(${f / 2}px)`;
   mctx.fillStyle = '#fff';
-  mctx.fillRect(f, f, mask.width - 2 * f, mask.height - 2 * f);
+  mctx.fillRect(inner.x - outer.x, inner.y - outer.y, inner.w, inner.h);
   lctx.globalCompositeOperation = 'destination-in';
   lctx.drawImage(mask, 0, 0);
   dest.getContext('2d')!.drawImage(layer, outer.x, outer.y);

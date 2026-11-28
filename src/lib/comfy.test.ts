@@ -68,6 +68,15 @@ describe('presetRequest', () => {
   });
 });
 
-it('regionInstruction quotes text boxes', () => {
-  expect(regionInstruction({ id: '1', x: 0, y: 0, w: 1, h: 1, label: 'text', text: 'OPEN', prompt: 'neon sign' })).toContain('"OPEN"');
+describe('regionInstruction', () => {
+  const box = { id: '1', x: 0, y: 0, w: 1, h: 1, label: 'object' as const, text: '' };
+  it('quotes text boxes', () => {
+    expect(regionInstruction({ ...box, label: 'text', text: 'OPEN', prompt: 'neon sign' })).toContain('"OPEN"');
+  });
+  it('wraps plain descriptions as an edit instruction', () => {
+    expect(regionInstruction({ ...box, prompt: 'a silver cap' })).toMatch(/^Change the object .* into a silver cap/);
+  });
+  it('keeps imperative prompts as-is', () => {
+    expect(regionInstruction({ ...box, prompt: 'Make the cap silver.' })).toMatch(/^Make the cap silver\. Keep/);
+  });
 });

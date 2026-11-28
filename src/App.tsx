@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Box, BoxLabel, ResultItem, Subject } from './lib/types';
 import { useSettings } from './lib/settings';
-import { comfyProvider } from './lib/comfy';
+import { comfyProvider, probeComfy } from './lib/comfy';
 import { falProvider } from './lib/fal';
 import { demoProvider } from './lib/demo';
 import { defaultHeadline, presetsFor } from './lib/presets';
@@ -71,6 +71,19 @@ export function App() {
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
   }, [loadPhoto]);
+
+  // keep the Edit-node capability in sync with the ComfyUI server
+  const comfyUrl = settings.provider === 'comfy' ? settings.comfy.url : null;
+  useEffect(() => {
+    if (!comfyUrl) return;
+    let live = true;
+    probeComfy(comfyUrl)
+      .then((r) => live && setSettings((s) => (s.comfy.editAvailable === r.edit ? s : { ...s, comfy: { ...s.comfy, editAvailable: r.edit } })))
+      .catch((e) => live && setToast((e as Error).message));
+    return () => {
+      live = false;
+    };
+  }, [comfyUrl, setSettings]);
 
   useEffect(() => {
     if (!toast) return;

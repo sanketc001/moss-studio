@@ -34,7 +34,8 @@ Demo mode needs no GPU, so you can try every flow on the hosted site.
    python main.py --enable-cors-header "https://sanketc001.github.io"
    # local dev: --enable-cors-header "*"
    ```
-4. In Settings, pick **ComfyUI** and click **Test connection**. This also detects the Edit node. Chrome may ask you to allow local network access; accept it. Safari blocks calls from an https page to `http://localhost`, so use Chrome, Edge or Firefox, or run the app locally.
+   - If your ComfyUI is upstream `master` past v0.42.3 (it includes the MOSS rope-scaling change, #17172), the plugin fails with `'MOSSImage' object has no attribute 'pe_embedder'`. Fix: in the plugin's `native_edit.py`, compute the reference positions with `comfy.ldm.flux.math.rope` instead of `model.pe_embedder`. The math is the same at scale 1.0.
+4. In Settings, pick **ComfyUI**. The app detects the Edit node automatically; **Test connection** shows what it found. Chrome may ask you to allow local network access; accept it. Safari blocks calls from an https page to `http://localhost`, so use Chrome, Edge or Firefox, or run the app locally.
 
 Graphs that are sent:
 - **Text-to-image / layout:** `UNETLoader → CLIPTextEncode → EmptyFlux2LatentImage → SkipLayerGuidanceDiTSimple(22) → KSampler(euler/simple, 25 steps, cfg 2.5) → SaveImage`

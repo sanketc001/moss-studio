@@ -85,7 +85,7 @@ const base = (url: string) => url.replace(/\/+$/, '');
 function netError(url: string, e: unknown): Error {
   if (e instanceof DOMException && e.name === 'AbortError') return e as unknown as Error;
   return new Error(
-    `Cannot reach ComfyUI at ${url}. Start it with --enable-cors-header "*" (or your site origin) and allow local network access in the browser.`,
+    `Cannot reach ComfyUI at ${url}. Run it with --enable-cors-header "${location.origin}" and click Allow when the browser asks to access your local network.`,
   );
 }
 
